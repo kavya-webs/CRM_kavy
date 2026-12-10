@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2/promise";
 import { ensureSchema } from "@/lib/db";
+import { parseDateValue } from "@/lib/format";
 import { isGoogleSheetsConfigured, readSheetSnapshot, updateLeadStatusInSheet } from "@/lib/google-sheets";
 import { isStage, sheetValueToStage, stageLabel, stageToSheetValue, type Stage } from "@/lib/pipeline";
 
 function toSqlDate(value?: string | null): string {
-  if (!value) return new Date().toISOString().slice(0, 19).replace("T", " ");
-  const parsed = new Date(value);
-  const safe = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const parsed = parseDateValue(value);
+  const safe = parsed ?? new Date();
   return safe.toISOString().slice(0, 19).replace("T", " ");
 }
 

@@ -266,7 +266,7 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
     const email = firstCell(rowMap, ["email", "email_address", "work_email"]);
     const phone = firstCell(rowMap, ["phone_number", "phone", "mobile", "mobile_number", "whatsapp"]);
     const companyName = firstCell(rowMap, ["company_name", "company", "business_name", "organization"]);
-    const website = firstCell(rowMap, ["website", "business_website", "website_url", "url"]);
+    const website = firstCell(rowMap, ["website", "business_website", "company_website", "website_url", "website_link", "your_website", "url", "site"]);
     const serviceInterest = firstCell(rowMap, ["service_interest", "service", "services", "interested_in"]);
     const budget = firstCell(rowMap, ["budget", "monthly_budget", "marketing_budget"]);
     const needSummary = firstCell(rowMap, ["message", "what_are_you_looking_for", "need", "needs", "notes", "comments", "primary_goal"]);

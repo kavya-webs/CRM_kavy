@@ -2,6 +2,12 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { PIPELINE, type Stage } from "@/lib/pipeline";
+import {
+  formatHumanDateTime,
+  toLocalDateTimeInput,
+  websiteHref,
+  whatsappHref,
+} from "@/lib/format";
 
 export type LeadCardData = {
   id: string;
@@ -39,27 +45,14 @@ type Activity = {
   created_at: string;
 };
 
-function formatDateTime(value: string | null): string {
-  if (!value) return "Not set";
-  const date = new Date(value.includes("T") ? value : `${value.replace(" ", "T")}Z`);
-  if (Number.isNaN(date.getTime())) return "Not set";
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(date);
-}
+const TIMESTAMP_HEADER_KEYS = new Set(["created_time", "submitted_at", "timestamp", "created_at", "date"]);
 
-function toLocalInput(value: string | null): string {
-  if (!value) return "";
-  const date = new Date(value.includes("T") ? value : `${value.replace(" ", "T")}Z`);
-  if (Number.isNaN(date.getTime())) return "";
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function whatsappHref(phone: string | null): string | undefined {
-  if (!phone) return undefined;
-  let digits = phone.replace(/\D/g, "");
-  if (!digits) return undefined;
-  if (digits.length === 10) digits = `91${digits}`;
-  return `https://wa.me/${digits}`;
+function formatSheetCellValue(header: string, value: string): string {
+  const norm = header.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  if (TIMESTAMP_HEADER_KEYS.has(norm)) {
+    return formatHumanDateTime(value, value);
+  }
+  return value;
 }
 
 export default function LeadDrawer({
@@ -89,7 +82,7 @@ export default function LeadDrawer({
   useEffect(() => {
     if (!lead) return;
     setDealValue(lead.deal_value == null ? "" : String(lead.deal_value));
-    setFollowUp(toLocalInput(lead.next_follow_up_at));
+    setFollowUp(toLocalDateTimeInput(lead.next_follow_up_at));
     setNote("");
     setFeedback(null);
     setConfirmDelete(false);
@@ -124,6 +117,7 @@ export default function LeadDrawer({
   if (!lead) return null;
 
   const waUrl = whatsappHref(lead.phone);
+  const siteUrl = websiteHref(lead.website);
   const customEntries = Object.entries(lead.custom_fields ?? {});
 
   async function pickStage(stageKey: Stage) {
@@ -206,7 +200,7 @@ export default function LeadDrawer({
             <h2>{lead.name}</h2>
             <p className="drawer-sub">
               {lead.company_name ? `${lead.company_name} · ` : ""}
-              Received {formatDateTime(lead.submitted_at)}
+              Created {formatHumanDateTime(lead.submitted_at)}
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close lead details">
@@ -223,8 +217,13 @@ export default function LeadDrawer({
               </a>
             )}
             {waUrl && (
-              <a className="action-pill whatsapp" href={waUrl} target="_blank" rel="noreferrer">
+              <a className="action-pill whatsapp" href={waUrl} target="_blank" rel="noopener noreferrer">
                 WhatsApp
+              </a>
+            )}
+            {siteUrl && (
+              <a className="action-pill website" href={siteUrl} target="_blank" rel="noopener noreferrer">
+                Website ↗
               </a>
             )}
             {lead.email && (
@@ -321,18 +320,19 @@ export default function LeadDrawer({
               <div>
                 <dt>Website</dt>
                 <dd>
-                  {lead.website ? (
+                  {siteUrl ? (
                     <a
-                      href={lead.website.startsWith("http") ? lead.website : `https://${lead.website}`}
+                      href={siteUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-link"
                     >
-                      {lead.website}
+                      {lead.website} ↗
                     </a>
-                  ) : "—"}
+                  ) : (lead.website || "—")}
                 </dd>
               </div>
+              <div><dt>Created</dt><dd>{formatHumanDateTime(lead.submitted_at)}</dd></div>
               <div><dt>Service interest</dt><dd>{lead.service_interest || "—"}</dd></div>
               <div><dt>Budget</dt><dd>{lead.budget || "—"}</dd></div>
               {lead.campaign_name && <div><dt>Campaign</dt><dd>{lead.campaign_name}</dd></div>}
@@ -352,7 +352,7 @@ export default function LeadDrawer({
                 <summary>All Google Sheet columns ({customEntries.length})</summary>
                 <dl className="info-grid">
                   {customEntries.map(([key, val]) => (
-                    <div key={key}><dt>{key}</dt><dd>{val}</dd></div>
+                    <div key={key}><dt>{key}</dt><dd>{formatSheetCellValue(key, val)}</dd></div>
                   ))}
                 </dl>
               </details>
@@ -382,7 +382,7 @@ export default function LeadDrawer({
                               : "Note"}
                       </strong>
                       {item.body && <p>{item.body}</p>}
-                      <small>{formatDateTime(item.created_at)}</small>
+                      <small>{formatHumanDateTime(item.created_at)}</small>
                     </div>
                   </li>
                 ))}

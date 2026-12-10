@@ -804,6 +804,11 @@ a {
   color: #15803d;
 }
 
+.action-pill.website {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
 .action-pill.email {
   background: #f1f5f3;
   color: var(--ink);

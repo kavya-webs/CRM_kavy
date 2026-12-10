@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PIPELINE, stageLabel, type Stage } from "@/lib/pipeline";
+import { formatCardDateTime } from "@/lib/format";
 import LeadDrawer, { type LeadCardData } from "@/components/lead-drawer";
 import SheetSetupModal from "@/components/sheet-setup-modal";
 
@@ -13,17 +14,6 @@ type SyncSummary = {
   lastSuccessAt: string | null;
   lastError: string | null;
 } | null;
-
-function relativeTime(value: string): string {
-  const date = new Date(value.includes("T") ? value : `${value.replace(" ", "T")}Z`);
-  if (Number.isNaN(date.getTime())) return "";
-  const diffMin = Math.floor((Date.now() - date.getTime()) / 60_000);
-  if (diffMin < 1) return "Just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(date);
-}
 
 function currencyLabel(value: number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -486,7 +476,7 @@ export default function PipelineBoard({ email }: { email: string }) {
 
                         <div className="card-footer">
                           <span className="card-tag">
-                            {lead.ad_name || lead.campaign_name || relativeTime(lead.submitted_at)}
+                            {formatCardDateTime(lead.submitted_at) || lead.ad_name || lead.campaign_name}
                           </span>
                           <span className="card-right">
                             {lead.deal_value != null && Number(lead.deal_value) > 0 && (
