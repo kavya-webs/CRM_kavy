@@ -50,13 +50,23 @@ export const PIPELINE = [
     tone: "green",
   },
   {
+    key: "not_converted",
+    label: "Not Converted",
+    short: "Not Conv.",
+    defaultSheetValue: "Not Converted",
+    metaRole: "Closed-Lost",
+    metaRecommended: false,
+    description: "Qualified or met, but declined proposal or did not close.",
+    tone: "amber",
+  },
+  {
     key: "not_qualified",
     label: "Not Qualified",
     short: "Not Qualified",
     defaultSheetValue: "Not Qualified",
-    metaRole: "Negative Signal",
+    metaRole: "Disqualified",
     metaRecommended: false,
-    description: "Invalid number, spam, or lost — teaches Meta which profiles to avoid.",
+    description: "Invalid number, spam, or poor fit — teaches Meta to avoid similar profiles.",
     tone: "red",
   },
 ] as const;
@@ -82,6 +92,7 @@ export function getStageSheetMap(): Record<Stage, string> {
     qualified: "Qualified",
     meeting_booked: "Meeting Booked",
     converted: "Converted",
+    not_converted: "Not Converted",
     not_qualified: "Not Qualified",
   };
   const raw = process.env.GOOGLE_SHEET_STAGE_MAP?.trim();
@@ -121,7 +132,8 @@ export function sheetValueToStage(rawValue: string | null | undefined): Stage {
   if (["qualified", "mql", "sql", "marketing qualified lead", "sales qualified lead", "interested"].includes(normalized)) return "qualified";
   if (["meeting booked", "appointment booked", "call booked", "meeting scheduled", "demo booked", "meeting completed"].includes(normalized)) return "meeting_booked";
   if (["converted", "won", "closed won", "closed", "customer", "sale", "client"].includes(normalized)) return "converted";
-  if (["not qualified", "disqualified", "unqualified", "lost", "junk", "spam", "bad lead", "do not contact"].includes(normalized)) return "not_qualified";
+  if (["not converted", "closed lost", "declined", "rejected", "lost", "no deal"].includes(normalized)) return "not_converted";
+  if (["not qualified", "disqualified", "unqualified", "junk", "spam", "bad lead", "do not contact"].includes(normalized)) return "not_qualified";
 
   return "new";
 }

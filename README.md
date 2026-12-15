@@ -4,14 +4,15 @@ A simple, mobile-friendly Kanban lead pipeline built with Next.js App Router and
 
 ## Meta-Recommended Funnel Stages
 
-The board implements 6 stages aligned with Meta Conversion Leads best practices:
+The board implements 7 stages aligned with Meta Conversion Leads best practices:
 
 1. **New** (`New`) — Fresh Instant Form lead imported from Google Sheets.
 2. **Contacted** (`Contacted`) — Initial call, WhatsApp, or email sent.
 3. **Qualified** (`Qualified`) ★ — Verified lead with real need & fit (recommended primary Meta optimization goal).
 4. **Meeting Booked** (`Meeting Booked`) ★ — Discovery call or demo scheduled (recommended lower-funnel Meta goal once booking volume grows).
 5. **Converted** (`Converted`) — Deal closed / client onboarded.
-6. **Not Qualified** (`Not Qualified`) — Invalid contact, spam, or lost (negative quality signal so Meta avoids similar profiles).
+6. **Not Converted** (`Not Converted`) — Qualified or met, but declined proposal / did not close.
+7. **Not Qualified** (`Not Qualified`) — Invalid contact, spam, or poor fit (disqualified signal so Meta avoids similar profiles).
 
 ## Features
 

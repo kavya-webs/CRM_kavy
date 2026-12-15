@@ -245,6 +245,7 @@ export default function PipelineBoard({ email }: { email: string }) {
       qualified: [],
       meeting_booked: [],
       converted: [],
+      not_converted: [],
       not_qualified: [],
     };
     for (const lead of leads) {

@@ -411,7 +411,7 @@ a {
 .kanban-board {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(6, minmax(255px, 1fr));
+  grid-template-columns: repeat(7, minmax(255px, 1fr));
   gap: 12px;
   padding: 14px 18px 24px;
   overflow-x: auto;
@@ -459,6 +459,7 @@ a {
 .tone-violet .col-dot { background: #7c3aed; }
 .tone-cyan .col-dot { background: #0891b2; }
 .tone-green .col-dot { background: #16a34a; }
+.tone-amber .col-dot { background: #d97706; }
 .tone-red .col-dot { background: #dc2626; }
 
 .col-title-row h2 {
@@ -686,7 +687,7 @@ a {
 
 .touch-drop-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
 }
 
@@ -891,6 +892,7 @@ a {
 .stage-pick.tone-violet i { background: #7c3aed; }
 .stage-pick.tone-cyan i { background: #0891b2; }
 .stage-pick.tone-green i { background: #16a34a; }
+.stage-pick.tone-amber i { background: #d97706; }
 .stage-pick.tone-red i { background: #dc2626; }
 
 .stage-pick small {
@@ -1279,7 +1281,7 @@ a {
   }
 
   .kanban-board.mobile-all {
-    grid-template-columns: repeat(6, 84vw);
+    grid-template-columns: repeat(7, 84vw);
     padding: 10px 14px 24px;
   }
 
