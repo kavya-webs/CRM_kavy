@@ -29,6 +29,7 @@ export type SheetRowRecord = {
 export type SheetSnapshot = {
   sheetTitle: string;
   tabName: string;
+  availableTabs: string[];
   headers: string[];
   leadIdColumnIndex: number;
   statusColumnIndex: number;
@@ -44,6 +45,17 @@ function base64Url(input: string | Buffer): string {
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replace(/=+$/, "");
+}
+
+export function extractGoogleSheetId(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  const urlMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (urlMatch?.[1]) return urlMatch[1];
+
+  if (/^[a-zA-Z0-9-_]{15,120}$/.test(trimmed)) return trimmed;
+  return null;
 }
 
 export function getGoogleSheetCredentials(): ServiceAccountCredentials | null {
@@ -74,6 +86,14 @@ export function getGoogleSheetCredentials(): ServiceAccountCredentials | null {
     };
   }
   return null;
+}
+
+export function hasGoogleCredentials(): boolean {
+  try {
+    return Boolean(getGoogleSheetCredentials());
+  } catch {
+    return false;
+  }
 }
 
 export function isGoogleSheetsConfigured(): boolean {
@@ -194,9 +214,14 @@ function escapeTabRange(tabName: string, range: string): string {
   return encodeURIComponent(`'${escapedTab}'!${range}`);
 }
 
-export async function readSheetSnapshot(): Promise<SheetSnapshot> {
-  const sheetId = process.env.GOOGLE_SHEET_ID?.trim();
-  if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured.");
+export async function readSheetSnapshot(options?: {
+  sheetId?: string | null;
+  tabName?: string | null;
+  statusColumn?: string | null;
+  sourceKey?: string | null;
+}): Promise<SheetSnapshot> {
+  const sheetId = options?.sheetId?.trim() || process.env.GOOGLE_SHEET_ID?.trim();
+  if (!sheetId) throw new Error("Google Sheet ID is not configured.");
 
   const meta = await sheetsFetch<{
     properties?: { title?: string };
@@ -204,10 +229,13 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
   }>(`/${encodeURIComponent(sheetId)}?fields=properties.title,sheets.properties.title`);
 
   const sheetTitle = meta.properties?.title || "Google Sheet";
-  const configuredTab = process.env.GOOGLE_SHEET_TAB?.trim();
+  const configuredTab = options?.tabName?.trim() || process.env.GOOGLE_SHEET_TAB?.trim();
   const availableTabs = (meta.sheets ?? []).map((s) => s.properties?.title).filter((t): t is string => Boolean(t));
   const tabName = configuredTab || availableTabs[0];
   if (!tabName) throw new Error("No sheet tabs found in the target Google Spreadsheet.");
+  if (configuredTab && availableTabs.length > 0 && !availableTabs.includes(configuredTab)) {
+    throw new Error(`Tab "${configuredTab}" was not found. Available tabs: ${availableTabs.join(", ")}`);
+  }
 
   const valuesResp = await sheetsFetch<{ values?: string[][] }>(
     `/${encodeURIComponent(sheetId)}/values/${escapeTabRange(tabName, "A1:ZZ")}`,
@@ -215,14 +243,17 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
 
   const grid = valuesResp.values ?? [];
   const rawHeaders = (grid[0] ?? []).map((h) => String(h ?? "").trim());
+  const configuredStatusCol = options?.statusColumn?.trim() || process.env.GOOGLE_SHEET_STATUS_COLUMN?.trim();
+
   if (rawHeaders.length === 0) {
     return {
       sheetTitle,
       tabName,
+      availableTabs,
       headers: [],
       leadIdColumnIndex: -1,
       statusColumnIndex: -1,
-      statusColumnName: process.env.GOOGLE_SHEET_STATUS_COLUMN?.trim() || "lead_status",
+      statusColumnName: configuredStatusCol || "lead_status",
       rows: [],
     };
   }
@@ -230,7 +261,6 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
   const normalizedHeaders = rawHeaders.map(normalizeHeader);
   const leadIdColumnIndex = findColumnIndex(normalizedHeaders, ["lead_id", "meta_lead_id", "leadgen_id", "id"]);
 
-  const configuredStatusCol = process.env.GOOGLE_SHEET_STATUS_COLUMN?.trim();
   const statusCandidates = configuredStatusCol
     ? [normalizeHeader(configuredStatusCol), "lead_status", "status", "stage"]
     : ["lead_status", "status", "stage", "lead_stage"];
@@ -262,9 +292,9 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
     const firstName = firstCell(rowMap, ["first_name"]);
     const lastName = firstCell(rowMap, ["last_name"]);
     const combinedName = [firstName, lastName].filter(Boolean).join(" ").trim();
-    const name = firstCell(rowMap, ["full_name", "name", "lead_name"]) ?? (combinedName || "New Lead");
-    const email = firstCell(rowMap, ["email", "email_address", "work_email"]);
-    const phone = firstCell(rowMap, ["phone_number", "phone", "mobile", "mobile_number", "whatsapp"]);
+    const name = firstCell(rowMap, ["full_name", "name", "your_name", "lead_name"]) ?? (combinedName || "New Lead");
+    const email = firstCell(rowMap, ["email", "email_address", "email_id", "work_email"]);
+    const phone = firstCell(rowMap, ["phone_number", "phone", "phone_no", "mobile", "mobile_number", "mobile_no", "contact_number", "whatsapp"]);
     const companyName = firstCell(rowMap, ["company_name", "company", "business_name", "organization"]);
     const website = firstCell(rowMap, ["website", "business_website", "company_website", "website_url", "website_link", "your_website", "url", "site"]);
     const serviceInterest = firstCell(rowMap, ["service_interest", "service", "services", "interested_in"]);
@@ -278,7 +308,10 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
 
     const rowKey = metaLeadId
       ? `meta:${metaLeadId}`
-      : `row:${createHash("sha256").update([submittedAtRaw ?? "", email ?? "", phone ?? "", name, String(i + 1)].join("|")).digest("hex").slice(0, 28)}`;
+      : `row:${createHash("sha256")
+          .update([options?.sourceKey ?? "", submittedAtRaw ?? "", email ?? "", phone ?? "", name, String(i + 1)].join("|"))
+          .digest("hex")
+          .slice(0, 28)}`;
 
     rows.push({
       rowNumber: i + 1,
@@ -305,6 +338,7 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
   return {
     sheetTitle,
     tabName,
+    availableTabs,
     headers: rawHeaders,
     leadIdColumnIndex,
     statusColumnIndex,
@@ -314,21 +348,30 @@ export async function readSheetSnapshot(): Promise<SheetSnapshot> {
 }
 
 export async function updateLeadStatusInSheet(params: {
+  sheetId?: string | null;
+  tabName?: string | null;
+  statusColumn?: string | null;
+  sourceKey?: string | null;
   rowKey: string;
   metaLeadId: string | null;
   knownRowNumber: number | null;
   statusValue: string;
 }): Promise<{ rowNumber: number; statusColumnName: string }> {
-  const sheetId = process.env.GOOGLE_SHEET_ID?.trim();
-  if (!sheetId) throw new Error("GOOGLE_SHEET_ID is not configured.");
+  const sheetId = params.sheetId?.trim() || process.env.GOOGLE_SHEET_ID?.trim();
+  if (!sheetId) throw new Error("Google Sheet ID is not configured.");
 
-  const snapshot = await readSheetSnapshot();
+  const snapshot = await readSheetSnapshot({
+    sheetId,
+    tabName: params.tabName,
+    statusColumn: params.statusColumn,
+    sourceKey: params.sourceKey,
+  });
   if (snapshot.headers.length === 0) {
     throw new Error("Google Sheet has no header row.");
   }
 
   let statusColIdx = snapshot.statusColumnIndex;
-  let statusColumnName = snapshot.statusColumnName;
+  const statusColumnName = snapshot.statusColumnName;
 
   // Auto-create the lead_status header column at the end if the sheet doesn't have one yet.
   if (statusColIdx < 0) {

@@ -4,16 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PIPELINE, stageLabel, type Stage } from "@/lib/pipeline";
 import { formatCardDateTime } from "@/lib/format";
 import LeadDrawer, { type LeadCardData } from "@/components/lead-drawer";
-import SheetSetupModal from "@/components/sheet-setup-modal";
-
-type SyncSummary = {
-  sheetTitle: string | null;
-  tabName: string | null;
-  hasLeadIdColumn: boolean;
-  statusColumnName: string | null;
-  lastSuccessAt: string | null;
-  lastError: string | null;
-} | null;
+import SheetSetupModal, { type LeadSourceItem } from "@/components/sheet-setup-modal";
 
 function currencyLabel(value: number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -27,8 +18,10 @@ export default function PipelineBoard({ email }: { email: string }) {
   const [leads, setLeads] = useState<LeadCardData[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [stageValues, setStageValues] = useState<Record<string, number>>({});
+  const [sources, setSources] = useState<LeadSourceItem[]>([]);
+  const [selectedSourceId, setSelectedSourceId] = useState<string>("all");
   const [sheetsConfigured, setSheetsConfigured] = useState(false);
-  const [syncState, setSyncState] = useState<SyncSummary>(null);
+  const [credentialsConfigured, setCredentialsConfigured] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -69,6 +62,7 @@ export default function PipelineBoard({ email }: { email: string }) {
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set("q", search.trim());
+      if (selectedSourceId !== "all") params.set("sourceId", selectedSourceId);
       const response = await fetch(`/api/leads?${params.toString()}`, { cache: "no-store" });
       if (response.status === 401) {
         window.location.assign("/login");
@@ -79,24 +73,36 @@ export default function PipelineBoard({ email }: { email: string }) {
       setLeads(data.leads ?? []);
       setCounts(data.counts ?? {});
       setStageValues(data.stageValues ?? {});
+      setSources(data.sources ?? []);
       setSheetsConfigured(Boolean(data.sheetsConfigured));
-      setSyncState(data.syncState ?? null);
+      setCredentialsConfigured(Boolean(data.credentialsConfigured));
     } catch (err) {
       showToast("err", err instanceof Error ? err.message : "Could not load leads.");
     } finally {
       setLoading(false);
     }
-  }, [search, showToast]);
+  }, [search, selectedSourceId, showToast]);
+
+  useEffect(() => {
+    if (selectedSourceId !== "all" && sources.length > 0 && !sources.some((s) => s.id === selectedSourceId)) {
+      setSelectedSourceId("all");
+    }
+  }, [selectedSourceId, sources]);
 
   useEffect(() => {
     void loadLeads();
   }, [loadLeads]);
 
-  const syncSheet = useCallback(async () => {
+  const syncSheet = useCallback(async (explicitSourceId?: string) => {
     if (syncing) return;
     setSyncing(true);
     try {
-      const res = await fetch("/api/sheets/sync", { method: "POST" });
+      const targetId = explicitSourceId ?? (selectedSourceId !== "all" ? selectedSourceId : undefined);
+      const res = await fetch("/api/sheets/sync", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(targetId ? { sourceId: targetId } : {}),
+      });
       if (res.status === 401) {
         window.location.assign("/login");
         return;
@@ -106,11 +112,12 @@ export default function PipelineBoard({ email }: { email: string }) {
       await loadLeads();
       if (!data.configured) {
         setSetupOpen(true);
-        showToast("err", "Connect your Google Sheet credentials in Hostinger first.");
+        showToast("err", "Connect a Lead Form (Google Sheet) first.");
       } else {
+        const warn = data.sourceErrors > 0 ? ` (${data.sourceErrors} form had an error)` : "";
         showToast(
-          "ok",
-          `Synced: ${data.imported} new, ${data.updatedFromSheet} updated, ${data.pushedToSheet} pushed.`,
+          data.sourceErrors > 0 ? "err" : "ok",
+          `Synced ${data.sourcesSynced} form(s): ${data.imported} new, ${data.updatedFromSheet} updated, ${data.pushedToSheet} pushed${warn}.`,
         );
       }
     } catch (err) {
@@ -118,7 +125,7 @@ export default function PipelineBoard({ email }: { email: string }) {
     } finally {
       setSyncing(false);
     }
-  }, [loadLeads, showToast, syncing]);
+  }, [loadLeads, selectedSourceId, showToast, syncing]);
 
   const moveLeadToStage = useCallback(
     async (leadId: string, nextStage: Stage) => {
@@ -269,6 +276,14 @@ export default function PipelineBoard({ email }: { email: string }) {
     () => leads.find((item) => item.id === selectedLeadId) ?? null,
     [leads, selectedLeadId],
   );
+  const activeSource = useMemo(
+    () => sources.find((s) => s.id === selectedSourceId) ?? null,
+    [sources, selectedSourceId],
+  );
+  const allFormsTotal = useMemo(
+    () => sources.reduce((sum, s) => sum + Number(s.leadCount ?? 0), 0),
+    [sources],
+  );
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -282,7 +297,13 @@ export default function PipelineBoard({ email }: { email: string }) {
           <div className="brand-mark small" aria-hidden="true"><span>T</span></div>
           <div>
             <strong>Technavia Pipeline</strong>
-            <small>{syncState?.sheetTitle ? `${syncState.sheetTitle} · ${syncState.tabName}` : "Google Sheets CRM"}</small>
+            <small>
+              {activeSource
+                ? `${activeSource.name} (${activeSource.sheetTitle || "Google Sheet"})`
+                : sources.length > 0
+                  ? `${sources.length} connected Lead Form${sources.length === 1 ? "" : "s"}`
+                  : "Google Sheets CRM"}
+            </small>
           </div>
         </div>
 
@@ -304,14 +325,14 @@ export default function PipelineBoard({ email }: { email: string }) {
             onClick={() => void syncSheet()}
             disabled={syncing}
           >
-            {syncing ? "Syncing…" : "Sync Sheet"}
+            {syncing ? "Syncing…" : activeSource ? "Sync Form" : "Sync Sheets"}
           </button>
           <button
             type="button"
             className={`btn secondary compact ${sheetsConfigured ? "" : "needs-setup"}`}
             onClick={() => setSetupOpen(true)}
           >
-            {sheetsConfigured ? "Sheet & Stages" : "Connect Sheet"}
+            {sources.length > 0 ? `Lead Forms (${sources.length})` : "Connect Form"}
           </button>
           <button type="button" className="btn ghost compact" onClick={() => void signOut()} title={`Signed in as ${email}`}>
             Sign out
@@ -340,8 +361,48 @@ export default function PipelineBoard({ email }: { email: string }) {
 
       {!sheetsConfigured && (
         <div className="setup-banner">
-          <span>Google Sheets is not connected yet. Add your Sheet ID &amp; Service Account in Hostinger, or open setup for instructions.</span>
-          <button type="button" className="text-link" onClick={() => setSetupOpen(true)}>View setup →</button>
+          <span>
+            {!credentialsConfigured
+              ? "Google Service Account credentials are not configured in Hostinger yet."
+              : "No active Lead Forms connected yet. Add a Google Sheet / Lead Form to start pulling leads."}
+          </span>
+          <button type="button" className="text-link" onClick={() => setSetupOpen(true)}>Add Lead Form →</button>
+        </div>
+      )}
+
+      {/* Lead Form Filter Bar */}
+      {sources.length > 0 && (
+        <div className="form-filter-bar" role="region" aria-label="Filter leads by form">
+          <span className="form-filter-label">Lead Form:</span>
+          <div className="form-filter-pills">
+            <button
+              type="button"
+              className={`form-pill ${selectedSourceId === "all" ? "active" : ""}`}
+              onClick={() => setSelectedSourceId("all")}
+            >
+              <span>All Forms</span>
+              <b>{allFormsTotal}</b>
+            </button>
+            {sources.map((src) => (
+              <button
+                key={src.id}
+                type="button"
+                className={`form-pill ${selectedSourceId === src.id ? "active" : ""} ${src.lastError ? "has-err" : ""}`}
+                onClick={() => setSelectedSourceId(src.id)}
+                title={src.lastError || `${src.sheetTitle || "Google Sheet"}${src.tabName ? ` · ${src.tabName}` : ""}`}
+              >
+                <span>{src.name}</span>
+                <b>{src.leadCount}</b>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn secondary compact add-form-btn"
+            onClick={() => setSetupOpen(true)}
+          >
+            + Add Form
+          </button>
         </div>
       )}
 
@@ -473,6 +534,9 @@ export default function PipelineBoard({ email }: { email: string }) {
                         <div className="card-contacts">
                           {lead.phone && <span>{lead.phone}</span>}
                           {lead.email && <span>{lead.email}</span>}
+                          {selectedSourceId === "all" && sources.length > 1 && (lead.source_name || lead.form_name) && (
+                            <span className="card-form-badge">{lead.source_name || lead.form_name}</span>
+                          )}
                         </div>
 
                         <div className="card-footer">
@@ -538,6 +602,7 @@ export default function PipelineBoard({ email }: { email: string }) {
         open={setupOpen}
         onClose={() => setSetupOpen(false)}
         onSyncNow={syncSheet}
+        onSourcesChanged={loadLeads}
         syncing={syncing}
       />
 

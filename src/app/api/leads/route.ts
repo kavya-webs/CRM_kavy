@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2/promise";
 import { getCurrentUser } from "@/lib/auth";
 import { ensureSchema } from "@/lib/db";
-import { isGoogleSheetsConfigured } from "@/lib/google-sheets";
+import { hasGoogleCredentials } from "@/lib/google-sheets";
 import { PIPELINE } from "@/lib/pipeline";
 
 export const runtime = "nodejs";
@@ -25,32 +25,50 @@ export async function GET(request: Request) {
     const db = await ensureSchema();
     const url = new URL(request.url);
     const query = url.searchParams.get("q")?.trim().slice(0, 120) ?? "";
+    const sourceIdParam = url.searchParams.get("sourceId")?.trim() ?? "";
+    const filterSourceId = /^[0-9a-f-]{36}$/i.test(sourceIdParam) ? sourceIdParam : null;
 
-    const clauses: string[] = [];
-    const params: string[] = [];
+    const leadClauses: string[] = [];
+    const leadParams: string[] = [];
+    if (filterSourceId) {
+      leadClauses.push("l.source_id = ?");
+      leadParams.push(filterSourceId);
+    }
     if (query) {
-      clauses.push("(name LIKE ? OR email LIKE ? OR phone LIKE ? OR company_name LIKE ? OR campaign_name LIKE ? OR ad_name LIKE ?)");
+      leadClauses.push("(l.name LIKE ? OR l.email LIKE ? OR l.phone LIKE ? OR l.company_name LIKE ? OR l.campaign_name LIKE ? OR l.ad_name LIKE ? OR l.form_name LIKE ?)");
       const term = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
-      params.push(term, term, term, term, term, term);
+      leadParams.push(term, term, term, term, term, term, term);
     }
 
-    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const leadWhere = leadClauses.length ? `WHERE ${leadClauses.join(" AND ")}` : "";
     const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT id, meta_lead_id, sheet_row_number, name, email, phone, company_name, website,
-              service_interest, budget, deal_value, need_summary, stage, next_follow_up_at,
-              submitted_at, stage_updated_at, ad_name, adset_name, campaign_name, form_name,
-              custom_fields, sheet_sync_pending, sheet_synced_at, sheet_sync_error
-       FROM leads ${where}
-       ORDER BY submitted_at DESC
+      `SELECT l.id, l.source_id, s.name AS source_name, l.meta_lead_id, l.sheet_row_number,
+              l.name, l.email, l.phone, l.company_name, l.website, l.service_interest, l.budget,
+              l.deal_value, l.need_summary, l.stage, l.next_follow_up_at, l.submitted_at,
+              l.stage_updated_at, l.ad_name, l.adset_name, l.campaign_name, l.form_name,
+              l.custom_fields, l.sheet_sync_pending, l.sheet_synced_at, l.sheet_sync_error
+       FROM leads l
+       LEFT JOIN lead_sources s ON s.id = l.source_id
+       ${leadWhere}
+       ORDER BY l.submitted_at DESC
        LIMIT 500`,
-      params,
+      leadParams,
     );
 
-    const [countRows] = await db.query<Array<{ stage: string; count: number; total_value: number | string } & RowDataPacket>>(
-      "SELECT stage, COUNT(*) AS count, COALESCE(SUM(deal_value), 0) AS total_value FROM leads GROUP BY stage",
+    const countWhere = filterSourceId ? "WHERE source_id = ?" : "";
+    const countParams = filterSourceId ? [filterSourceId] : [];
+    const [countRows] = await db.execute<Array<{ stage: string; count: number; total_value: number | string } & RowDataPacket>>(
+      `SELECT stage, COUNT(*) AS count, COALESCE(SUM(deal_value), 0) AS total_value FROM leads ${countWhere} GROUP BY stage`,
+      countParams,
     );
-    const [syncRows] = await db.query<RowDataPacket[]>(
-      "SELECT sheet_title, tab_name, has_lead_id_col, status_col_name, last_success_at, last_error FROM sheet_sync_state WHERE sync_key = 'google_sheet' LIMIT 1",
+
+    const [sources] = await db.query<RowDataPacket[]>(
+      `SELECT s.id, s.name, s.sheet_title, s.resolved_tab_name, s.is_active, s.last_success_at, s.last_error,
+              COUNT(l.id) AS lead_count
+       FROM lead_sources s
+       LEFT JOIN leads l ON l.source_id = s.id
+       GROUP BY s.id
+       ORDER BY s.created_at ASC`,
     );
 
     const counts: Record<string, number> = Object.fromEntries(PIPELINE.map((stage) => [stage.key, 0]));
@@ -60,7 +78,7 @@ export async function GET(request: Request) {
       stageValues[row.stage] = Number(row.total_value ?? 0);
     }
 
-    const sync = syncRows[0] ?? null;
+    const activeSources = sources.filter((s) => Boolean(s.is_active));
 
     return NextResponse.json({
       leads: rows.map((row) => ({
@@ -70,17 +88,18 @@ export async function GET(request: Request) {
       counts,
       stageValues,
       total: Object.values(counts).reduce((sum, count) => sum + count, 0),
-      sheetsConfigured: isGoogleSheetsConfigured(),
-      syncState: sync
-        ? {
-            sheetTitle: sync.sheet_title,
-            tabName: sync.tab_name,
-            hasLeadIdColumn: Boolean(sync.has_lead_id_col),
-            statusColumnName: sync.status_col_name,
-            lastSuccessAt: sync.last_success_at,
-            lastError: sync.last_error,
-          }
-        : null,
+      sheetsConfigured: hasGoogleCredentials() && activeSources.length > 0,
+      credentialsConfigured: hasGoogleCredentials(),
+      sources: sources.map((s) => ({
+        id: s.id,
+        name: s.name,
+        sheetTitle: s.sheet_title,
+        tabName: s.resolved_tab_name,
+        isActive: Boolean(s.is_active),
+        lastSuccessAt: s.last_success_at,
+        lastError: s.last_error,
+        leadCount: Number(s.lead_count ?? 0),
+      })),
     });
   } catch (error) {
     console.error("Failed to load leads:", error);

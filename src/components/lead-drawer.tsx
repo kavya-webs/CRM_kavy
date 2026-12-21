@@ -11,6 +11,8 @@ import {
 
 export type LeadCardData = {
   id: string;
+  source_id: string | null;
+  source_name?: string | null;
   meta_lead_id: string | null;
   sheet_row_number: number | null;
   name: string;
@@ -337,7 +339,9 @@ export default function LeadDrawer({
               <div><dt>Budget</dt><dd>{lead.budget || "—"}</dd></div>
               {lead.campaign_name && <div><dt>Campaign</dt><dd>{lead.campaign_name}</dd></div>}
               {lead.ad_name && <div><dt>Ad</dt><dd>{lead.ad_name}</dd></div>}
-              {lead.form_name && <div><dt>Form</dt><dd>{lead.form_name}</dd></div>}
+              {(lead.source_name || lead.form_name) && (
+                <div><dt>Lead Form</dt><dd>{lead.source_name || lead.form_name}</dd></div>
+              )}
               <div><dt>Meta Lead ID</dt><dd className="mono">{lead.meta_lead_id || "Not present in sheet"}</dd></div>
               {lead.sheet_row_number && <div><dt>Sheet Row</dt><dd>Row #{lead.sheet_row_number}</dd></div>}
             </dl>
